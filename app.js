@@ -1,0 +1,372 @@
+// A Chess Way · portal. Tableros de «¿Qué jugarías?» y visor de partidas históricas.
+// Las posiciones, las jugadas legales y sus valoraciones vienen ya comprobadas (tools/verificar_partidas.py).
+(() => {
+  const DATA = JSON.parse(document.getElementById('acw-data').textContent);
+  const T = DATA.t;
+  const LANG = T.lang;
+
+  // ------------------------------------------------------------ piezas: el juego «Simple» de la app (godot/sets/simple)
+  const ASSETS = DATA.assets;
+  const img = (p) => `${ASSETS}piezas/${p.c}${p.t}.webp`;
+  const STILL = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const MOVE_MS = 320;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const NAMES = LANG === 'es' ? { p: 'peón', n: 'caballo', b: 'alfil', r: 'torre', q: 'dama', k: 'rey' } : { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+  const COLOR = LANG === 'es' ? { w: 'blanco', b: 'negro' } : { w: 'white', b: 'black' };
+
+  // Notación: en español, R D T A C.
+  const ES = { K: 'R', Q: 'D', R: 'T', B: 'A', N: 'C' };
+  const san = (s) => (LANG === 'es' ? s.replace(/^[KQRBN]/, (c) => ES[c]).replace(/=([QRBN])/, (m, c) => '=' + ES[c]) : s).replace('O-O-O', '0-0-0').replace('O-O', '0-0');
+
+  const FILES = 'abcdefgh';
+  function parseFen(fen) {
+    const rows = fen.split(' ')[0].split('/');
+    const board = {};
+    rows.forEach((row, r) => {
+      let f = 0;
+      for (const ch of row) {
+        if (/\d/.test(ch)) f += +ch;
+        else { board[FILES[f] + (8 - r)] = { t: ch.toLowerCase(), c: ch === ch.toUpperCase() ? 'w' : 'b' }; f++; }
+      }
+    });
+    return board;
+  }
+
+  // ------------------------------------------------------------ tablero
+  class Board {
+    constructor(el, { onMove } = {}) {
+      this.el = el; this.onMove = onMove; this.sel = null; this.legal = null; this.marks = {}; this.arrow = null;
+      this.el.classList.add('acw-board');
+      this.el.setAttribute('role', 'grid');
+      this.cells = {};
+      for (let r = 8; r >= 1; r--) for (let f = 0; f < 8; f++) {
+        const sq = FILES[f] + r;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'sq ' + ((f + r) % 2 ? 'light' : 'dark');
+        b.dataset.sq = sq;
+        if (f === 0) b.insertAdjacentHTML('beforeend', `<span class="coord rank">${r}</span>`);
+        if (r === 1) b.insertAdjacentHTML('beforeend', `<span class="coord file">${FILES[f]}</span>`);
+        b.addEventListener('click', () => this.tap(sq));
+        this.el.appendChild(b);
+        this.cells[sq] = b;
+      }
+      this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      this.svg.setAttribute('viewBox', '0 0 800 800');
+      this.svg.classList.add('arrows');
+      this.el.appendChild(this.svg);
+      this.layer = document.createElement('div');
+      this.layer.className = 'glide';
+      this.el.appendChild(this.layer);
+    }
+    set(fen, { last = null, legal = null } = {}) {
+      this.pos = parseFen(fen); this.legal = legal; this.sel = null; this.last = last; this.arrow = null; this.draw();
+    }
+    // Pasa a la posición `fen` deslizando la pieza de la jugada `uci` (y la torre si es un enroque). Con `back`, la
+    // jugada se deshace: la pieza vuelve de la casilla de llegada a la de salida.
+    async play(uci, fen, { back = false, legal = null, last } = {}) {
+      const before = this.pos;
+      const from = uci.slice(0, 2), to = uci.slice(2, 4);
+      const moves = back ? [[to, from]] : [[from, to]];
+      const mover = before[back ? to : from];
+      if (mover?.t === 'k' && Math.abs(FILES.indexOf(from[0]) - FILES.indexOf(to[0])) === 2) {
+        const r = from[1], kside = to[0] === 'g';
+        const rf = (kside ? 'h' : 'a') + r, rt = (kside ? 'f' : 'd') + r;
+        moves.push(back ? [rt, rf] : [rf, rt]);
+      }
+      const gone = !back && before[to] ? { sq: to, p: before[to] } : null;
+      this.set(fen, { last: last === undefined ? uci : last, legal });
+      if (STILL.matches || !this.el.isConnected) return;
+      await this.slide(moves, gone);
+    }
+    slide(moves, gone) {
+      const layer = this.layer;
+      const at = (sq) => [FILES.indexOf(sq[0]) * 100, (8 - +sq[1]) * 100];
+      const ghosts = [];
+      if (gone) {
+        const g = document.createElement('img');
+        g.src = img(gone.p); g.className = 'ghost gone'; g.alt = '';
+        const [x, y] = at(gone.sq); g.style.transform = `translate(${x}%, ${y}%)`;
+        layer.appendChild(g); ghosts.push(g);
+      }
+      for (const [a, b] of moves) {
+        const p = this.pos[b]; if (!p) continue;
+        this.cells[b].querySelector('.pc')?.classList.add('hidden');
+        const g = document.createElement('img');
+        g.src = img(p); g.className = 'ghost'; g.alt = '';
+        const [x, y] = at(a); g.style.transform = `translate(${x}%, ${y}%)`;
+        layer.appendChild(g); ghosts.push(g);
+        g.dataset.to = b;
+      }
+      return new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          for (const g of ghosts) {
+            if (g.classList.contains('gone')) { g.classList.add('out'); continue; }
+            const [x, y] = at(g.dataset.to);
+            g.style.transform = `translate(${x}%, ${y}%)`;
+          }
+          setTimeout(() => {
+            for (const g of ghosts) { if (g.dataset.to) this.cells[g.dataset.to].querySelector('.pc')?.classList.remove('hidden'); g.remove(); }
+            resolve();
+          }, MOVE_MS + 30);
+        }));
+      });
+    }
+    draw() {
+      for (const [sq, b] of Object.entries(this.cells)) {
+        b.querySelector('.pc')?.remove();
+        const p = this.pos[sq];
+        b.classList.toggle('last', !!this.last && (this.last.slice(0, 2) === sq || this.last.slice(2, 4) === sq));
+        b.classList.toggle('sel', this.sel === sq);
+        const targets = this.sel && this.legal ? Object.keys(this.legal).filter((u) => u.startsWith(this.sel)).map((u) => u.slice(2, 4)) : [];
+        b.classList.toggle('target', targets.includes(sq));
+        b.classList.toggle('playable', !!this.legal);
+        const label = p ? `${sq}, ${NAMES[p.t]} ${COLOR[p.c]}` : sq;
+        b.setAttribute('aria-label', label);
+        if (p) b.insertAdjacentHTML('afterbegin', `<img class="pc" src="${img(p)}" alt="" draggable="false">`);
+      }
+      this.svg.innerHTML = '';
+      if (this.arrow) {
+        const c = (sq) => [FILES.indexOf(sq[0]) * 100 + 50, (8 - +sq[1]) * 100 + 50];
+        const [x1, y1] = c(this.arrow.slice(0, 2)), [x2, y2] = c(this.arrow.slice(2, 4));
+        const a = Math.atan2(y2 - y1, x2 - x1), ex = x2 - Math.cos(a) * 28, ey = y2 - Math.sin(a) * 28;
+        const h = (d) => `${ex + Math.cos(a + d) * -34},${ey + Math.sin(a + d) * -34}`;
+        this.svg.innerHTML = `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" /><polygon points="${x2},${y2} ${h(0.5)} ${h(-0.5)}" />`;
+      }
+    }
+    tap(sq) {
+      if (!this.legal) return;
+      const p = this.pos[sq];
+      if (this.sel && this.sel !== sq) {
+        const uci = Object.keys(this.legal).find((u) => u.startsWith(this.sel + sq));
+        if (uci) { this.sel = null; this.draw(); this.onMove?.(uci); return; }
+      }
+      this.sel = p && Object.keys(this.legal).some((u) => u.startsWith(sq)) ? (this.sel === sq ? null : sq) : null;
+      this.draw();
+    }
+  }
+
+  // ------------------------------------------------------------ un momento «¿Qué jugarías?»
+  function judge(ask, uci, who) {
+    const mv = ask.legal[uci];
+    if (!mv) return { ok: false, text: T.fb_illegal };
+    const best = ask.engine[0];
+    if (mv.san === ask.played) return { ok: true, text: T.fb_played.replace('{who}', who) };
+    const fill = (s) => s.replace('{mv}', san(mv.san)).replace('{n}', mv.mate);
+    if (mv.mate != null && mv.mate > 0) return { ok: false, text: fill(T.fb_mate_too) };
+    if (best.mate != null || (mv.cp ?? 0) >= 150) return { ok: false, text: fill(T.fb_better) };
+    if ((mv.cp ?? 0) >= -50) return { ok: false, text: fill(T.fb_even) };
+    return { ok: false, text: fill(T.fb_bad) };
+  }
+
+  function moment(root, game, askIndex, { onDone } = {}) {
+    const ask = game.asks[askIndex];
+    const ply = game.plies[ask.ply];
+    const who = game.ply_owner[ask.ply];
+    const boardEl = root.querySelector('.acw-board-host');
+    const note = root.querySelector('.note');
+    const actions = root.querySelector('.actions');
+    const board = new Board(boardEl, {
+      onMove: (uci) => {
+        const r = judge(ask, uci, who);
+        note.className = 'note ' + (r.ok ? 'good' : 'bad');
+        if (r.ok) { reveal(r.text); return; }
+        note.textContent = r.text;
+        board.arrow = null; board.draw();
+      },
+    });
+    const prev = ask.ply > 0 ? game.plies[ask.ply - 1].uci : null;
+    let run = 0;
+    const reset = () => { run++; board.set(ply.fen, { last: prev, legal: ask.legal }); note.className = 'note'; note.textContent = T.board_hint; draw(false); };
+    const fenAfter = (i) => (i + 1 < game.plies.length ? game.plies[i + 1].fen : game.final_fen);
+    const reveal = async (head) => {
+      const me = ++run;
+      note.className = 'note good';
+      note.innerHTML = '';
+      if (head) note.insertAdjacentHTML('beforeend', `<strong>${head}</strong> `);
+      note.insertAdjacentText('beforeend', game.text.asks[String(ask.ply)]);
+      draw(true);
+      onDone?.();
+      // La jugada y lo que sigue en la partida, hasta el siguiente momento clave o el final.
+      const stop = game.asks.find((a) => a.ply > ask.ply)?.ply ?? game.plies.length;
+      for (let i = ask.ply; i < stop && i < ask.ply + 5; i++) {
+        if (i > ask.ply) { await wait(700); if (me !== run) return; }
+        await board.play(game.plies[i].uci, fenAfter(i));
+        if (me !== run) return;
+      }
+    };
+    const draw = (solved) => {
+      actions.innerHTML = '';
+      const add = (label, fn, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + cls; b.textContent = label; b.addEventListener('click', fn); actions.appendChild(b); };
+      if (!solved) add(T.show, () => reveal(''), 'quiet');
+      else add(T.retry, reset, 'quiet');
+    };
+    reset();
+    return { board, reset };
+  }
+
+  // ------------------------------------------------------------ portada: la Ópera
+  const hero = document.getElementById('hero-board');
+  if (hero) {
+    const g = DATA.games.find((x) => x.id === 'opera-1858');
+    moment(hero, g, 0);
+  }
+
+  // ------------------------------------------------------------ partidas históricas
+  const viewer = document.getElementById('games');
+  if (viewer) {
+    const tabs = viewer.querySelector('.tabs');
+    const panel = viewer.querySelector('.game');
+    const head = panel.querySelector('.game-head');
+    const boardEl = panel.querySelector('.acw-board-host');
+    const note = panel.querySelector('.note');
+    const actions = panel.querySelector('.actions');
+    const moves = panel.querySelector('.moves');
+    let game, ply, solved, board;
+
+    board = new Board(boardEl, {
+      onMove: (uci) => {
+        const ask = game.asks.find((a) => a.ply === ply);
+        const r = judge(ask, uci, game.ply_owner[ply]);
+        if (r.ok) { solve(r.text); return; }
+        note.className = 'note bad'; note.textContent = r.text;
+      },
+    });
+
+    const askAt = (p) => game.asks.find((a) => a.ply === p);
+    function solve(headText) {
+      solved.add(ply);
+      ply += 1; show({ uci: game.plies[ply - 1].uci });
+      note.className = 'note good'; note.innerHTML = '';
+      if (headText) note.insertAdjacentHTML('beforeend', `<strong>${headText}</strong> `);
+      note.insertAdjacentText('beforeend', game.text.asks[String(ply - 1)]);
+    }
+    function show(anim) {
+      const ask = askAt(ply);
+      const waiting = ask && !solved.has(ply);
+      const fen = ply < game.plies.length ? game.plies[ply].fen : game.final_fen;
+      const opts = { last: ply > 0 ? game.plies[ply - 1].uci : null, legal: waiting ? ask.legal : null };
+      if (anim) board.play(anim.uci, fen, { ...opts, back: !!anim.back });
+      else board.set(fen, opts);
+      note.className = 'note' + (waiting ? ' ask' : '');
+      note.textContent = waiting ? `${LANG === 'es' ? '¿Qué jugarías?' : 'What would you play?'} ${T.board_hint}` : (ply === 0 ? game.text.intro : '');
+      // Jugadas: hasta la actual.
+      moves.innerHTML = '';
+      let pair = null;
+      game.plies.forEach((p, i) => {
+        if (i >= ply) return;
+        if (i % 2 === 0) {
+          pair = document.createElement('span'); pair.className = 'pair';
+          pair.insertAdjacentHTML('beforeend', `<span class="num">${i / 2 + 1}.</span>`);
+          moves.appendChild(pair);
+        }
+        const s = document.createElement('button');
+        s.type = 'button'; s.className = 'mv' + (i === ply - 1 ? ' now' : '') + (askAt(i) ? ' key' : '');
+        s.textContent = san(p.san);
+        s.addEventListener('click', () => { ply = i + 1; show(); });
+        pair.appendChild(s);
+      });
+      actions.innerHTML = '';
+      const add = (label, fn, dis, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + cls; b.textContent = label; b.disabled = dis; b.addEventListener('click', fn); actions.appendChild(b); };
+      add(T.start, () => { ply = 0; show(); }, ply === 0, 'quiet');
+      add(T.prev, () => { ply -= 1; show({ uci: game.plies[ply].uci, back: true }); }, ply === 0, 'quiet');
+      if (waiting) add(T.show, () => solve(''), false);
+      else add(T.fwd, () => { ply += 1; show({ uci: game.plies[ply - 1].uci }); }, ply >= game.plies.length);
+      const nextAsk = game.asks.find((x) => x.ply > ply || (x.ply === ply && !waiting && !solved.has(x.ply)));
+      if (nextAsk && !waiting) add(T.jump, () => { ply = nextAsk.ply; show(); }, false, 'go');
+    }
+    function open(id) {
+      game = DATA.games.find((x) => x.id === id);
+      ply = 0; solved = new Set();
+      head.innerHTML = '';
+      head.insertAdjacentHTML('beforeend', `<h3></h3><p class="sub"></p>`);
+      head.querySelector('h3').textContent = game.text.title;
+      head.querySelector('.sub').textContent = game.text.sub;
+      tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.id === id)));
+      panel.querySelector('.src').innerHTML = game.sources.map((u) => `<a href="${u}" rel="noopener" target="_blank">${new URL(u).hostname.replace('en.', '')}</a>`).join(' ');
+      show();
+    }
+    DATA.games.forEach((g) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.role = 'tab'; b.dataset.id = g.id;
+      b.innerHTML = `<span class="y">${g.year}</span><span class="t"></span>`;
+      b.querySelector('.t').textContent = g.text.title;
+      b.addEventListener('click', () => open(g.id));
+      tabs.appendChild(b);
+    });
+    open(DATA.games[0].id);
+  }
+
+  // ------------------------------------------------------------ problemas (muestra de la app, Lichess CC0)
+  function puzzle(root, pz) {
+    const boardEl = root.querySelector('.acw-board-host');
+    const note = root.querySelector('.note');
+    const actions = root.querySelector('.actions');
+    const tx = pz.text;
+    let step, run = 0, started = false;
+    const say = (cls, html) => { note.className = 'note ' + cls; note.innerHTML = html; };
+    const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const buttons = (list) => {
+      actions.innerHTML = '';
+      for (const [label, fn, cls] of list) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + (cls || ''); b.textContent = label; b.addEventListener('click', fn); actions.appendChild(b); }
+    };
+    function feedback(uci) {
+      const s = pz.steps[step];
+      const mv = s.legal[uci];
+      const fill = (t) => t.replace('{mv}', san(mv.san)).replace('{n}', Math.abs(mv.mate ?? 0));
+      if (mv.mate != null && mv.mate < 0) return fill(T.pz_mated);
+      if (mv.mate != null && mv.mate > 0) return fill(T.pz_mate_too);
+      if ((mv.cp ?? 0) >= 150) return fill(T.pz_better);
+      if ((mv.cp ?? 0) >= -80) return fill(T.pz_even);
+      return fill(T.pz_bad);
+    }
+    // Una jugada buena: se mueve, se explica y, si toca, contesta el rival.
+    async function good(head) {
+      const me = ++run;
+      const s = pz.steps[step];
+      const last = step === pz.steps.length - 1;
+      board.legal = null;
+      say('good', `${head ? `<strong>${esc(head)}</strong> ` : ''}${esc(tx.steps[step])}`);
+      buttons([]);
+      // Primero la jugada del jugador, sola; después, la respuesta del rival.
+      await board.play(s.uci, s.after);
+      if (me !== run) return;
+      if (last) { buttons([[T.retry, reset, 'quiet']]); return; }
+      await wait(650);
+      if (me !== run) return;
+      step += 1;
+      await board.play(s.reply.uci, pz.steps[step].fen, { legal: pz.steps[step].legal });
+      if (me !== run) return;
+      note.insertAdjacentHTML('beforeend', ` ${esc(T.pz_reply.replace('{mv}', san(s.reply.san)))} ${esc(T.pz_again)}`);
+      buttons([[T.show, () => good(''), 'quiet'], [T.retry, reset, 'quiet']]);
+    }
+    const board = new Board(boardEl, {
+      onMove: (uci) => {
+        const s = pz.steps[step];
+        if (uci === s.uci) {
+          good(step === pz.steps.length - 1 ? T.pz_done : T.pz_ok);
+          return;
+        }
+        say('bad', esc(feedback(uci)));
+      },
+    });
+    async function reset() {
+      const me = ++run;
+      step = 0;
+      board.set(pz.pre.fen, { last: null });
+      say('', esc(tx.q));
+      buttons([[T.show, () => good(''), 'quiet']]);
+      await wait(started ? 250 : 600); started = true;
+      if (me !== run) return;
+      await board.play(pz.pre.uci, pz.start, { legal: pz.steps[0].legal });
+      if (me !== run) return;
+      note.insertAdjacentHTML('beforeend', ` <span class="hint">${esc(T.board_hint)}</span>`);
+    }
+    // La jugada previa del rival se ve al llegar al problema, no al cargar la página.
+    board.set(pz.pre.fen, { last: null });
+    say('', esc(tx.q));
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); reset(); } }, { threshold: 0.5 });
+    io.observe(boardEl);
+  }
+  document.querySelectorAll('.puzzle').forEach((el) => puzzle(el, DATA.puzzles.find((p) => p.id === el.dataset.id)));
+})();
