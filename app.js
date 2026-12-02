@@ -379,3 +379,27 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') set(false); });
   }
 })();
+
+/* Tutor IA video: show the current caption in the box below the video (English by default) */
+(function () {
+  var fig = document.querySelector('.tutor-video');
+  if (!fig) return;
+  var video = fig.querySelector('video');
+  var out = fig.querySelector('.tutor-cap-text');
+  var label = fig.querySelector('.tutor-cap-label');
+  var base = label ? label.textContent : '';
+  var tracks = video.textTracks, current = null;
+  function use(t) {
+    for (var k = 0; k < tracks.length; k++) { tracks[k].oncuechange = null; if (tracks[k] !== t) tracks[k].mode = 'disabled'; }
+    current = t;
+    if (!t) { out.textContent = ''; return; }
+    t.mode = 'hidden';
+    if (label) label.textContent = t.language === 'en' ? base : (t.label || base);
+    t.oncuechange = function () { var c = t.activeCues && t.activeCues[0]; if (c) out.textContent = c.text; };
+  }
+  for (var i = 0; i < tracks.length; i++) if (tracks[i].language === 'en') use(tracks[i]);
+  if (tracks.addEventListener) tracks.addEventListener('change', function () {
+    for (var j = 0; j < tracks.length; j++) if (tracks[j].mode === 'showing' && tracks[j] !== current) { use(tracks[j]); return; }
+  });
+  video.addEventListener('ended', function () { out.textContent = '\u25B6'; });
+})();

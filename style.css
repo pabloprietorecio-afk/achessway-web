@@ -191,3 +191,14 @@ section.band.paper { background: var(--ivory); }
 
 footer { padding: 40px 0 56px; color: var(--ink-soft); font-size: 0.88rem; }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 32px; justify-content: space-between; }
+
+/* Tutor IA video */
+.tutor { display: grid; grid-template-columns: 1fr minmax(0, 340px); gap: 48px; align-items: center; }
+.tutor .intro { display: block; }
+.tutor .intro p { margin-top: 16px; max-width: 52ch; }
+.tutor .tutor-meta { margin-top: 10px; font-size: 0.95rem; color: var(--ink-soft); }
+.tutor-video { margin: 0; display: flex; flex-direction: column; gap: 14px; }
+.tutor-video video { width: 100%; height: auto; aspect-ratio: 360 / 800; border-radius: 28px; background: #1d1830; box-shadow: 0 0 0 8px var(--ink), 0 24px 48px rgba(30, 24, 60, 0.25); }
+.tutor-cap { min-height: 6.5em; padding: 14px 18px; border-radius: var(--radius-s); background: var(--ivory); color: var(--ink); font-size: 1rem; line-height: 1.45; box-shadow: inset 4px 0 0 var(--orange); }
+.tutor-cap-label { display: block; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 4px; }
+@media (max-width: 900px) { .tutor { grid-template-columns: 1fr; gap: 28px; } .tutor-video { max-width: 360px; margin: 0 auto; width: 100%; } }
