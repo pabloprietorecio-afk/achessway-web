@@ -403,3 +403,13 @@
   });
   video.addEventListener('ended', function () { out.textContent = '\u25B6'; });
 })();
+
+/* Hero "watch" button: scroll to the tutor video and start it */
+(function () {
+  var btn = document.querySelector('[data-play]');
+  var video = document.querySelector('#tutor video');
+  if (!btn || !video) return;
+  btn.addEventListener('click', function () {
+    try { video.play(); } catch (e) {}
+  });
+})();
