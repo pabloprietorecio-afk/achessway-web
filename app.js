@@ -380,28 +380,40 @@
   }
 })();
 
-/* Tutor IA video: show the current caption in the box below the video (English by default) */
+/* Tutor IA video: language buttons swap the narrated video and its subtitles */
 (function () {
   var fig = document.querySelector('.tutor-video');
   if (!fig) return;
   var video = fig.querySelector('video');
-  var out = fig.querySelector('.tutor-cap-text');
-  var label = fig.querySelector('.tutor-cap-label');
-  var base = label ? label.textContent : '';
-  var tracks = video.textTracks, current = null;
-  function use(t) {
-    for (var k = 0; k < tracks.length; k++) { tracks[k].oncuechange = null; if (tracks[k] !== t) tracks[k].mode = 'disabled'; }
-    current = t;
-    if (!t) { out.textContent = ''; return; }
-    t.mode = 'hidden';
-    if (label) label.textContent = t.language === 'en' ? base : (t.label || base);
-    t.oncuechange = function () { var c = t.activeCues && t.activeCues[0]; if (c) out.textContent = c.text; };
+  var base = fig.getAttribute('data-base');
+  var buttons = fig.querySelectorAll('[data-lang]');
+  function file(code) { return code === 'es' ? 'tutor-ia.mp4' : 'tutor-ia.' + code + '.mp4'; }
+  function choose(btn) {
+    var code = btn.getAttribute('data-lang');
+    if (code === fig.getAttribute('data-lang')) return;
+    var t = video.currentTime || 0, playing = !video.paused && !video.ended;
+    var old = video.querySelector('track');
+    var showing = old && old.track && old.track.mode === 'showing';
+    if (old) old.remove();
+    var tr = document.createElement('track');
+    tr.kind = 'subtitles'; tr.srclang = code; tr.label = btn.textContent;
+    tr.src = base + 'tutor-ia.' + code + '.vtt';
+    video.appendChild(tr);
+    if (showing) tr.track.mode = 'showing';
+    video.src = base + file(code);
+    if (t > 0) {
+      video.preload = 'auto';
+      video.addEventListener('loadedmetadata', function once() {
+        video.removeEventListener('loadedmetadata', once);
+        try { video.currentTime = t; } catch (e) {}
+      });
+    }
+    if (playing) { var pr = video.play(); if (pr && pr.catch) pr.catch(function () {}); }
+    else if (t > 0) video.load();
+    fig.setAttribute('data-lang', code);
+    for (var i = 0; i < buttons.length; i++) buttons[i].setAttribute('aria-pressed', buttons[i] === btn ? 'true' : 'false');
   }
-  for (var i = 0; i < tracks.length; i++) if (tracks[i].language === 'en') use(tracks[i]);
-  if (tracks.addEventListener) tracks.addEventListener('change', function () {
-    for (var j = 0; j < tracks.length; j++) if (tracks[j].mode === 'showing' && tracks[j] !== current) { use(tracks[j]); return; }
-  });
-  video.addEventListener('ended', function () { out.textContent = '\u25B6'; });
+  for (var i = 0; i < buttons.length; i++) buttons[i].addEventListener('click', function () { choose(this); });
 })();
 
 /* Hero "watch" button: scroll to the tutor video and start it */
@@ -410,6 +422,6 @@
   var video = document.querySelector('#tutor video');
   if (!btn || !video) return;
   btn.addEventListener('click', function () {
-    try { video.play(); } catch (e) {}
+    var pr = video.play(); if (pr && pr.catch) pr.catch(function () {});
   });
 })();
