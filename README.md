@@ -1,7 +1,9 @@
 # achessway.com
 
-Web pública de A Chess Way, ya compilada: portal (raíz y `/en/`), demo 3D (`/demo/`), cine de finales (`/cine/`) y
-prototipo de pruebas (`/app/`). Se publica con GitHub Pages desde la rama `main`.
+Web pública de A Chess Way, ya compilada: portal en 10 idiomas (raíz, `/en/`, `/fr/`…), temas tácticos (`/tactica/`,
+`/en/tactics/`), demo 3D (`/demo/`), cine de finales (`/cine/`) y prototipo de pruebas (`/app/`). Se publica con
+GitHub Pages desde la rama `main`.
 
-No se edita a mano: la actualizan los flujos automáticos del repositorio del proyecto (portal, demo y prototipo),
-que publican aquí con el secreto `WEB_DEPLOY_TOKEN`. El código del juego está en un repositorio privado.
+El código del juego y los generadores están en el repositorio privado del proyecto: los temas tácticos, el mapa del
+sitio y `robots.txt` salen de `portal/` (rama `portal`); las traducciones de las portadas, de `tools/web_i18n/`; la demo,
+de la rama `web`. Las portadas se retocan aquí directamente.

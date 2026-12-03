@@ -340,6 +340,17 @@
       note.insertAdjacentHTML('beforeend', ` ${esc(T.pz_reply.replace('{mv}', san(s.reply.san)))} ${esc(T.pz_again)}`);
       buttons([[T.show, () => good(''), 'quiet'], [T.retry, reset, 'quiet']]);
     }
+    // Otra jugada que también da mate en el acto (solo en el último paso): vale igual que la de la solución.
+    async function other(uci) {
+      const me = ++run;
+      const a = pz.steps[step].also[uci];
+      board.legal = null;
+      say('good', `<strong>${esc(T.pz_done)}</strong> ${esc((T.pz_also || '{mv}').replace('{mv}', san(a.san).replace('#', '')))}`);
+      buttons([]);
+      await board.play(uci, a.after);
+      if (me !== run) return;
+      buttons([[T.retry, reset, 'quiet']]);
+    }
     const board = new Board(boardEl, {
       onMove: (uci) => {
         const s = pz.steps[step];
@@ -347,6 +358,7 @@
           good(step === pz.steps.length - 1 ? T.pz_done : T.pz_ok);
           return;
         }
+        if (s.also && s.also[uci]) { other(uci); return; }
         say('bad', esc(feedback(uci)));
       },
     });
@@ -488,6 +500,8 @@
   }
   var pick = document.querySelectorAll('[data-lang-pick]');
   for (var i = 0; i < pick.length; i++) pick[i].addEventListener('click', function () { open(false); });
-  // Primera visita: solo si no hay elección guardada y no viene un robot.
-  if (!get() && !/bot|crawl|spider|lighthouse/i.test(navigator.userAgent)) open(true);
+  // Primera visita: solo si no hay elección guardada y no viene un robot. Y solo en las portadas (las páginas con el
+  // botón 🌐): en las páginas de contenido (temas tácticos) el selector tapaba el artículo al llegar desde un buscador
+  // y sus opciones llevaban a la portada, no a la misma página en otro idioma.
+  if (pick.length && !get() && !/bot|crawl|spider|lighthouse/i.test(navigator.userAgent)) open(true);
 })();
