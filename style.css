@@ -163,6 +163,18 @@ section.band.paper { background: var(--ivory); }
 .demo-box p { color: #d8d2ea; max-width: 60ch; }
 @media (max-width: 700px) { .demo-box { grid-template-columns: 1fr; } }
 
+/* Dos vías para seguir practicando desde las lecciones y sus índices. */
+.demo-box.lesson-download { grid-template-columns: minmax(0, 1fr) auto; }
+.lesson-ctas { display: grid; gap: 12px; }
+.lesson-ctas .store { min-width: 0; }
+.lesson-ctas .store.download { background: var(--ivory); color: var(--ink); }
+.lesson-ctas .store.download:hover { background: var(--sky-deep); color: var(--ink); }
+.lesson-ctas .store:focus-visible { outline: 2px solid var(--ivory); outline-offset: 3px; }
+@media (max-width: 700px) {
+  .demo-box.lesson-download { grid-template-columns: minmax(0, 1fr); }
+  .lesson-ctas { grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr)); }
+}
+
 /* Línea del tiempo: es una secuencia, así que va con años a la izquierda */
 .timeline { list-style: none; margin: 0; padding: 0; border-left: 3px solid var(--sky-deep); }
 .timeline li { position: relative; display: grid; grid-template-columns: 9.5rem 1fr; gap: 24px; padding: 0 0 36px 28px; }
